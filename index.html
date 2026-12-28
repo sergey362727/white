@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<title>Кое-что особенное 🤍</title>
+<script src="https://telegram.org" async></script>
+<style>
+  :root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; margin: 0; padding: 0;
+    overflow: hidden; background: #000000; color: #e9edf5;
+    overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none; user-select: none;
+  }
+  body { position: fixed; inset: 0; touch-action: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  #app { position: relative; width: 100%; height: 100%; height: 100dvh; overflow: hidden; background: #000000; }
+  #rose { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #rose.grabbing { cursor: grabbing; }
+  .vignette {
+    position: absolute; inset: 0; pointer-events: none; z-index: 2;
+    background:
+      radial-gradient(ellipse 78% 72% at 50% 44%, transparent 52%, rgba(0,0,0,.44) 100%),
+      linear-gradient(to bottom, rgba(0,0,0,.34), transparent 16%, transparent 82%, rgba(0,0,0,.5));
+  }
+  .ui { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(var(--safe-top) + 22px) 18px calc(var(--safe-bottom) + 20px); }
+  .caption {
+    display: flex; align-items: center; gap: 12px; opacity: 0;
+    transform: translateY(-6px); animation: fadeIn 1.8s .5s ease forwards;
+    color: rgba(226, 232, 243, .62); text-shadow: 0 0 18px rgba(180,195,220,.25);
+  }
+  .caption span.text {
+    font-family: Georgia, "Times New Roman", serif; font-style: italic;
+    font-size: clamp(11px, 1.3vmin + 7px, 15px); letter-spacing: .24em; text-transform: lowercase; white-space: nowrap;
+  }
+  .caption i { display: block; width: clamp(24px, 7vw, 64px); height: 1px; background: linear-gradient(90deg, transparent, rgba(215,224,240,.5)); }
+  .caption i:last-child { transform: scaleX(-1); }
+  .bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .hint {
+    font-family: ui-monospace, "SFMono-Regular", Consolas, "Courier New", monospace;
+    font-size: clamp(9px, 1.1vmin + 7px, 11px); letter-spacing: .22em; text-transform: uppercase;
+    color: rgba(210, 220, 238, .56); opacity: 0; transform: translateY(5px);
+    transition: opacity 1.2s ease, transform 1.2s ease; white-space: nowrap;
+  }
+  .hint.show { opacity: 1; transform: none; }
+  .hint .dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: #f4f7fb; margin-right: 9px; vertical-align: 1px; box-shadow: 0 0 10px rgba(255,255,255,.85); animation: pulse 2.8s ease-in-out infinite; }
+  @keyframes fadeIn { to { opacity: 1; transform: none; } }
+  @keyframes pulse { 0%, 100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+  .curtain { position: absolute; inset: 0; z-index: 9; background: #000000; pointer-events: none; opacity: 1; transition: opacity 1.4s ease; }
+  .curtain.off { opacity: 0; }
+  .no-js { position: absolute; inset: 0; display: grid; place-items: center; color: #ccd3df; font: 15px Georgia, serif; padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="rose" role="img" aria-label="Объёмная ASCII-роза, которая медленно распускается на чёрном фоне"></canvas>
+  <div class="vignette"></div>
+  <div class="ui">
+    <div class="caption"><i></i><span class="text">кое-что особенное</span><i></i></div>
+    <div class="bottom">
+      <div class="hint" id="hint"><span class="dot"></span><span id="hintText">вращай · нажми, чтобы раскрыть снова</span></div>
+    </div>
+  </div>
+  <div class="curtain" id="curtain"></div>
+  <noscript><div class="no-js">Тебе отправили кое-что особенное 🤍<br>Включи JavaScript, чтобы увидеть розу.</div></noscript>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  // ---------- Telegram Mini App ----------
+  function initTelegram() {
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (!tg) return false;
+    try {
+      Telegram.WebApp.ready();
+      Telegram.WebApp.expand();
+    } catch (e) {}
+    try { tg.setHeaderColor && tg.setHeaderColor('#000000'); } catch (e) {}
+    try { tg.setBackgroundColor && tg.setBackgroundColor('#000000'); } catch (e) {}
+    try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
+    try { tg.onEvent && tg.onEvent('viewportChanged', () => resize()); } catch (e) {}
+    return true;
+  }
+  if (!initTelegram()) {
+    const tgScript = document.querySelector('script[src*="telegram-web-app"]');
+    if (tgScript) tgScript.addEventListener('load', initTelegram, { once: true });
+  }
+  // Native Telegram haptics; silently no-op in a normal browser.
+  function haptic(kind) {
+    try {
+      const hf = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback;
+      if (!hf) return;
+      if (kind === 'select') hf.selectionChanged();
+      else hf.impactOccurred(kind || 'light');
+    } catch (e) {}
+  }
+
+  const canvas = document.getElementById('rose');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const hintEl = document.getElementById('hint');
+  const curtain = document.getElementById('curtain');
+  const app = document.getElementById('app');
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+  const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  const easeInOutCubic = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+  // ---------- Character grid ----------
+  // Seven glyphs: '%' and '@' are reserved for bright rims, ':' and '.' for the
+  // shaded folds, so edges read as solid strokes against near-black shading.
+  const CHARS = ['@', '%', '#', '+', '*', ':', '.'];
+  const PALETTE = ['#22262d', '#30353e', '#404652', '#525a68', '#67707f', '#7f8998', '#99a3b3', '#b3bdcc', '#ccd4e0', '#e7ecf4', '#ffffff'];
+  const NT = PALETTE.length;
+  const CHAR_LEVELS = [0.91, 0.82, 0.70, 0.56, 0.42, 0.27];
+  // Muted ash-silver palette for the stem, leaves and thorns: darker and calmer
+  // than the flower so the bright white petals stay the focus.
+  const STEM_PALETTE = ['#12151a', '#1a1e24', '#232830', '#2d333c', '#38404b', '#444d5a', '#525c6b', '#626d7d', '#738091', '#8794a6', '#a2aebe'];
+  const NST = STEM_PALETTE.length;
+
+  let W = 0, H = 0, DPR = 1;
+  let fontPx = 5, cellW = 3, cellH = 5.2, cols = 0, rows = 0, gridLeft = 0, gridTop = 0;
+  let zbuf = null, lbuf = null, mbuf = null, zsum = null, zcnt = null, zmean = null;
+  let asciiCv = null, actx = null, atlasCv = null, atlasS = null;
+  let spriteW = 0, spriteH = 0;
+  let bloomA = null, bloomActx = null, bloomB = null, bloomBctx = null;
+  let centerX = 0, centerY = 0, ppu = 220;
+  let mat = 0;                              // material of the triangles being rasterized: 0 rose, 1 stem
+
+  function buildAtlas() {
+    const fpx = fontPx * DPR;
+    spriteW = Math.ceil(cellW * DPR * 1.45);
+    spriteH = Math.ceil(cellH * DPR * 1.12);
+    const font = `500 ${fpx}px "SFMono-Regular", "Cascadia Mono", Consolas, "Roboto Mono", "Courier New", monospace`;
+    atlasCv = document.createElement('canvas');
+    atlasCv.width = NT * spriteW;
+    atlasCv.height = CHARS.length * spriteH;
+    const a = atlasCv.getContext('2d');
+    a.clearRect(0, 0, atlasCv.width, atlasCv.height);
+    a.textAlign = 'center';
+    a.textBaseline = 'middle';
+    a.font = font;
+    for (let c = 0; c < CHARS.length; c++) {
+      for (let t = 0; t < NT; t++) {
+        a.fillStyle = PALETTE[t];
+        a.fillText(CHARS[c], t * spriteW + spriteW / 2, c * spriteH + spriteH * 0.52);
+      }
+    }
+    // Second atlas: same glyph grid, ash-silver tones (rows are still indexed by CHARS).
+    atlasS = document.createElement('canvas');
+    atlasS.width = NST * spriteW;
+    atlasS.height = CHARS.length * spriteH;
+    const b = atlasS.getContext('2d');
+    b.clearRect(0, 0, atlasS.width, atlasS.height);
+    b.textAlign = 'center';
+    b.textBaseline = 'middle';
+    b.font = font;
+    for (let c = 0; c < CHARS.length; c++) {
+      for (let t = 0; t < NST; t++) {
+        b.fillStyle = STEM_PALETTE[t];
+        b.fillText(CHARS[c], t * spriteW + spriteW / 2, c * spriteH + spriteH * 0.52);
+      }
+    }
+  }
+
+  // ---------- The rose: a single continuous parametric surface (P. Nylander) ----------
+  // x in [0,1] runs across the ribbon, theta winds from the outer petals into the spiral heart.
+  const NU = 16, NTH = 400, NX = NU + 1, NROW = NTH + 1, NV = NX * NROW;
+  const THETA_MIN = -2 * Math.PI, THETA_MAX = 15 * Math.PI;
+  const gU = new Float32Array(NV);       // x parameter across the ribbon, 0..1
+  const gT = new Float32Array(NV);       // normalized theta, 0..1
+  for (let ti = 0; ti < NROW; ti++) {
+    for (let xi = 0; xi < NX; xi++) {
+      const k = ti * NX + xi;
+      gU[k] = xi / NU; gT[k] = ti / NTH;
+    }
+  }
+  const Px = new Float32Array(NV), Py = new Float32Array(NV), Pz = new Float32Array(NV);
+  const Gx = new Float32Array(NV), Gy = new Float32Array(NV), Gz = new Float32Array(NV), Gl = new Float32Array(NV);
+  const rowTone = new Float32Array(NROW);  // per-petal brightness so overlapping turns separate
+
+  // ---------- Camera & lights ----------
+  function norm3(x, y, z) { const l = Math.hypot(x, y, z) || 1; return { x: x / l, y: y / l, z: z / l }; }
+  const D_CAM = 7.2;
+  const TARGET = { x: 0, y: -0.72, z: 0 };   // scene centre (rose + stem)
+  const ROSE_S = 1.26, ROSE_Y = -0.17;
+  const ELEV0 = 38 * Math.PI / 180;
+  const ELEV_MIN = 0.30, ELEV_MAX = 1.36;
+  const LKEY = norm3(-0.38, 0.64, 0.86);
+  const LFILL = norm3(0.62, 0.22, 0.74);
+  const LFILL2 = norm3(0.55, 0.72, -0.42);
+  let camX = 0, camY = 0, camZ = 0, Fx = 0, Fy = 0, Fz = -1, Rx = 1, Ry = 0, Rz = 0, Ux = 0, Uy = 1, Uz = 0;
+  let Hx = 0, Hy = 0, Hz = 0, GxH = 0, GyH = 0, GzH = 0;
+  let focalPx = 1000, ox = 0, oy = 0, kx = 1, ky = 1;
+
+  function updateCamera(t) {
+    const yaw = yawUser + ptrX * 0.10 + Math.sin(t * 0.13) * 0.055;
+    const elev = clamp(ELEV0 + elevUser - ptrY * 0.05 + Math.sin(t * 0.09 + 0.6) * 0.012, ELEV_MIN, ELEV_MAX);
+    const ce = Math.cos(elev), se = Math.sin(elev), cy = Math.cos(yaw), sy = Math.sin(yaw);
+    camX = TARGET.x + D_CAM * sy * ce;
+    camY = TARGET.y + D_CAM * se;
+    camZ = TARGET.z + D_CAM * cy * ce;
+    Fx = -sy * ce; Fy = -se; Fz = -cy * ce;
+    Rx = -Fz; Ry = 0; Rz = Fx;
+    const rl = Math.hypot(Rx, Rz) || 1; Rx /= rl; Rz /= rl;
+    Ux = Ry * Fz - Rz * Fy; Uy = Rz * Fx - Rx * Fz; Uz = Rx * Fy - Ry * Fx;
+    const h = norm3(LKEY.x - Fx, LKEY.y - Fy, LKEY.z - Fz);
+    Hx = h.x; Hy = h.y; Hz = h.z;
+    const g = norm3(LFILL.x - Fx, LFILL.y - Fy, LFILL.z - Fz);
+    GxH = g.x; GyH = g.y; GzH = g.z;
+    focalPx = ppu * D_CAM;
+    ox = (centerX - gridLeft) / cellW;
+    oy = (centerY - gridTop) / cellH;
+    kx = focalPx / cellW;
+    ky = focalPx / cellH;
+  }
+
+  // ---------- Rasterizer ----------
+  function rasterTri(ax, ay, az, al, bx, by, bz, bl, cx, cy, cz, cl) {
+    let minX = Math.floor(Math.min(ax, bx, cx) - 0.5);
+    let maxX = Math.ceil(Math.max(ax, bx, cx) - 0.5);
+    let minY = Math.floor(Math.min(ay, by, cy) - 0.5);
+    let maxY = Math.ceil(Math.max(ay, by, cy) - 0.5);
+    if (maxX < 0 || maxY < 0 || minX >= cols || minY >= rows) return;
+    if (minX < 0) minX = 0; if (minY < 0) minY = 0;
+    if (maxX >= cols) maxX = cols - 1; if (maxY >= rows) maxY = rows - 1;
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (area > -1e-8 && area < 1e-8) return;
+    const inv = 1 / area;
+    const dw0x = (by - cy) * inv, dw1x = (cy - ay) * inv;
+    const dy0 = (cx - bx) * inv, dy1 = (ax - cx) * inv;
+    let py = minY + 0.5;
+    let w0row = ((by - cy) * (minX + 0.5 - cx) + (cx - bx) * (py - cy)) * inv;
+    let w1row = ((cy - ay) * (minX + 0.5 - cx) + (ax - cx) * (py - cy)) * inv;
+    for (let r = minY; r <= maxY; r++, py++) {
+      if (r !== minY) { w0row += dy0; w1row += dy1; }
+      let w0 = w0row, w1 = w1row;
+      let idx = r * cols + minX;
+      for (let c = minX; c <= maxX; c++, idx++, w0 += dw0x, w1 += dw1x) {
+        const w2 = 1 - w0 - w1;
+        if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+        const z = w0 * az + w1 * bz + w2 * cz;
+        if (z < zbuf[idx]) {
+          zbuf[idx] = z;
+          lbuf[idx] = w0 * al + w1 * bl + w2 * cl;
+          mbuf[idx] = mat;
+        }
+      }
+    }
+  }
+
+  // Two-sided shading: the inner (upper) face catches the key light and speculars,
+  // the underside of a petal only gets a faint bounce, so overlaps read clearly.
+  function shadeVertex(x, y, z, nx, ny, nz, aoBase) {
+    let vx = camX - x, vy = camY - y, vz = camZ - z;
+    const vl = Math.hypot(vx, vy, vz) || 1; vx /= vl; vy /= vl; vz /= vl;
+    const ndv = nx * vx + ny * vy + nz * vz;
+    if (ndv < 0) {
+      const diffB = Math.max(0, -(nx * LKEY.x + ny * LKEY.y + nz * LKEY.z));
+      const fillB = Math.max(0, -(nx * LFILL.x + ny * LFILL.y + nz * LFILL.z));
+      return (0.055 + 0.20 * diffB + 0.09 * fillB) * aoBase;
+    }
+    const diff = Math.max(0, nx * LKEY.x + ny * LKEY.y + nz * LKEY.z);
+    const fill = Math.max(0, nx * LFILL.x + ny * LFILL.y + nz * LFILL.z);
+    const fill2 = Math.max(0, nx * LFILL2.x + ny * LFILL2.y + nz * LFILL2.z);
+    const ndh = Math.max(0, nx * Hx + ny * Hy + nz * Hz);
+    const ndg = Math.max(0, nx * GxH + ny * GyH + nz * GzH);
+    const ndh2 = ndh * ndh, ndh4 = ndh2 * ndh2, ndh8 = ndh4 * ndh4, ndh16 = ndh8 * ndh8, ndh64 = ndh16 * ndh16 * ndh16 * ndh16;
+    const ndg2 = ndg * ndg, ndg4 = ndg2 * ndg2, ndg8 = ndg4 * ndg4, ndg12 = ndg8 * ndg4;
+    const spec = ndh16 * 0.26 + ndh64 * 0.58 + ndg12 * 0.08;
+    const rim = Math.pow(1 - Math.min(1, ndv), 2.6) * 0.26;
+    const amb = 0.075 + 0.045 * (ny * 0.5 + 0.5);
+    return (amb + 0.72 * diff + 0.22 * fill + 0.05 * fill2 + spec + rim) * aoBase;
+  }
+
+  function buildAndDrawRose(bloom, t) {
+    // Opening law: phi controls how far each petal swings out. The exponent s shrinks
+    // from 6 (tight bud) to 1 (full bloom), so the outer whorl opens first.
+    const tmin = THETA_MIN, tmax = THETA_MAX;
+    const open = smooth(bloom);
+    const s = 1 + 5 * (1 - open) * (1 - open);
+    const scale = ROSE_S * (0.80 + 0.20 * open);
+    const swirlY = Math.sin(t * 0.22) * 0.012;
+    const cs = Math.cos(swirlY), sn = Math.sin(swirlY);
+    for (let ti = 0; ti < NROW; ti++) {
+      const theta = tmin + gT[ti * NX] * (tmax - tmin);
+      rowTone[ti] = 0.93 + 0.14 * (0.5 - 0.5 * Math.cos((theta * 3.6) % TAU));
+      const phi = (Math.PI / 2) * Math.exp(-theta / (8 * Math.PI) * s);
+      const sp = Math.sin(phi), cp = Math.cos(phi);
+      let mod = (3.6 * theta) % TAU; if (mod < 0) mod += TAU;
+      const q = 1.25 * Math.pow(1 - mod / Math.PI, 2) - 0.25;
+      const Xf = 1 - 0.5 * q * q;
+      for (let xi = 0; xi < NX; xi++) {
+        const u = gU[ti * NX + xi];
+        const yy = 1.95653 * u * u * Math.pow(1.27689 * u - 1, 2) * sp;
+        const rr = Xf * (u * sp + yy * cp);
+        const zz = Xf * (u * cp - yy * sp);
+        let wx = rr * Math.cos(theta) * scale;
+        let wz = -rr * Math.sin(theta) * scale;
+        let wy = zz * scale + ROSE_Y * (0.55 + 0.45 * open);
+        // gentle living sway
+        const rx = wx * cs - wy * sn;
+        wy = wx * sn + wy * cs;
+        wx = rx;
+        const k = ti * NX + xi;
+        Px[k] = wx; Py[k] = wy; Pz[k] = wz;
+      }
+    }
+    // normals, shading, projection
+    for (let ti = 0; ti < NROW; ti++) {
+      const t0 = ti > 0 ? ti - 1 : 0, t1 = ti < NTH ? ti + 1 : NTH;
+      for (let xi = 0; xi < NX; xi++) {
+        const k = ti * NX + xi;
+        const u0 = xi > 0 ? xi - 1 : 0, u1 = xi < NU ? xi + 1 : NU;
+        const ka = ti * NX + u0, kb = ti * NX + u1;
+        const dux = Px[kb] - Px[ka], duy = Py[kb] - Py[ka], duz = Pz[kb] - Pz[ka];
+        let kc = t0 * NX + xi, kd = t1 * NX + xi;
+        let dvx = Px[kd] - Px[kc], dvy = Py[kd] - Py[kc], dvz = Pz[kd] - Pz[kc];
+        if (dvx * dvx + dvy * dvy + dvz * dvz < 1e-11) {
+          const tt = ti === 0 ? 1 : (ti === NTH ? NTH - 1 : ti);
+          const k2 = tt * NX + Math.min(NU, xi + 1), k1 = tt * NX + Math.max(0, xi - 1);
+          dvx = Px[k2] - Px[k1]; dvy = Py[k2] - Py[k1]; dvz = Pz[k2] - Pz[k1];
+        }
+        let vnx = duy * dvz - duz * dvy;
+        let vny = duz * dvx - dux * dvz;
+        let vnz = dux * dvy - duy * dvx;
+        const nl = Math.hypot(vnx, vny, vnz) || 1;
+        vnx /= nl; vny /= nl; vnz /= nl;
+        const u = gU[k];
+        // Ambient occlusion grows toward the heart of each petal (low u = buried deep
+        // under the previous whorl), so overlapping layers separate tonally.
+        // In the tight bud the layers are pressed together, so the occlusion is
+        // eased off a little to keep the closed petals readable.
+        const ao = (0.62 + 0.38 * smooth(u / 0.36)) * (1 - open) + (0.42 + 0.58 * smooth(u / 0.36)) * open;
+        // outer skirt falls into half-shadow, the crown rises luminous
+        const heart = 0.62 + 0.38 * smooth(gT[k] / 0.42);
+        const l = shadeVertex(Px[k], Py[k], Pz[k], vnx, vny, vnz, ao) * heart * rowTone[ti];
+        Gl[k] = l;
+        const dx = Px[k] - camX, dy = Py[k] - camY, dz = Pz[k] - camZ;
+        const vd = dx * Fx + dy * Fy + dz * Fz;
+        const cxv = dx * Rx + dz * Rz;
+        const cyv = dx * Ux + dy * Uy + dz * Uz;
+        Gx[k] = ox + kx * cxv / vd;
+        Gy[k] = oy - ky * cyv / vd;
+        Gz[k] = vd;
+      }
+    }
+    for (let ti = 0; ti < NTH; ti++) {
+      const r0 = ti * NX, r1 = r0 + NX;
+      for (let xi = 0; xi < NU; xi++) {
+        const a = r0 + xi, b = a + 1, c = r1 + xi, d = c + 1;
+        rasterTri(Gx[a], Gy[a], Gz[a], Gl[a], Gx[c], Gy[c], Gz[c], Gl[c], Gx[b], Gy[b], Gz[b], Gl[b]);
+        rasterTri(Gx[b], Gy[b], Gz[b], Gl[b], Gx[c], Gy[c], Gz[c], Gl[c], Gx[d], Gy[d], Gz[d], Gl[d]);
+      }
+    }
+  }
+
+  // ---------- Stem, leaves and thorns ----------
+  // Built once in world space and pushed through the very same z-buffered ASCII
+  // rasterizer as the rose, so they interlock with the petals while orbiting.
+  const S_CAP = 1600;
+  const sPx = new Float32Array(S_CAP), sPy = new Float32Array(S_CAP), sPz = new Float32Array(S_CAP);
+  const sNx = new Float32Array(S_CAP), sNy = new Float32Array(S_CAP), sNz = new Float32Array(S_CAP);
+  const sAt = new Float32Array(S_CAP);
+  const sGx = new Float32Array(S_CAP), sGy = new Float32Array(S_CAP), sGz = new Float32Array(S_CAP), sGl = new Float32Array(S_CAP);
+  const sIdx = [];
+  let sN = 0;
+
+  function addSV(x, y, z, nx, ny, nz, at) {
+    const i = sN++;
+    sPx[i] = x; sPy[i] = y; sPz[i] = z;
+    sNx[i] = nx; sNy[i] = ny; sNz[i] = nz; sAt[i] = at;
+    return i;
+  }
+  function addSF(a, b, c) { sIdx.push(a, b, c); }
+
+  const STEM_TOP = -0.05, STEM_BOT = -2.70;
+  function stemCenter(t) {
+    return {
+      x: 0.15 * Math.sin(t * Math.PI * 1.25) + 0.06 * t,
+      y: STEM_TOP + (STEM_BOT - STEM_TOP) * t,
+      z: 0.09 * Math.sin(t * Math.PI * 1.05) - 0.03 * t
+    };
+  }
+  function stemRadius(t) {
+    let r = 0.096 - 0.038 * t + 0.014 * Math.exp(-(t / 0.08) * (t / 0.08));
+    r *= 1 + 0.09 * Math.exp(-Math.pow((t - 0.66) / 0.05, 2));
+    r *= 1 + 0.08 * Math.exp(-Math.pow((t - 0.84) / 0.05, 2));
+    return r;
+  }
+  function stemFrame(t) {
+    const e = 0.004;
+    const p0 = stemCenter(Math.max(0, t - e)), p1 = stemCenter(Math.min(1, t + e)), p = stemCenter(t);
+    let tx = p1.x - p0.x, ty = p1.y - p0.y, tz = p1.z - p0.z;
+    const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+    // lateral basis (cross(T, Z), then cross(T, n1))
+    let n1x = ty, n1y = -tx, n1z = 0;
+    const n1l = Math.hypot(n1x, n1y, n1z) || 1; n1x /= n1l; n1y /= n1l; n1z /= n1l;
+    const n2x = ty * n1z - tz * n1y, n2y = tz * n1x - tx * n1z, n2z = tx * n1y - ty * n1x;
+    return { x: p.x, y: p.y, z: p.z, r: stemRadius(t), tx, ty, tz, n1x, n1y, n1z, n2x, n2y, n2z };
+  }
+
+  function buildStem() {
+    const RINGS = 34, SIDES = 10;
+    const base = sN;
+    for (let i = 0; i <= RINGS; i++) {
+      const f = stemFrame(i / RINGS);
+      for (let j = 0; j < SIDES; j++) {
+        const a = (j / SIDES) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const rx = ca * f.n1x + sa * f.n2x, ry = ca * f.n1y + sa * f.n2y, rz = ca * f.n1z + sa * f.n2z;
+        addSV(f.x + f.r * rx, f.y + f.r * ry, f.z + f.r * rz, rx, ry, rz, 1.0);
+      }
+    }
+    for (let i = 0; i < RINGS; i++) {
+      for (let j = 0; j < SIDES; j++) {
+        const j2 = (j + 1) % SIDES;
+        const a = base + i * SIDES + j, b = base + i * SIDES + j2;
+        const c = base + (i + 1) * SIDES + j, d = base + (i + 1) * SIDES + j2;
+        addSF(a, c, b); addSF(b, c, d);
+      }
+    }
+    // end caps (the lower one shows if the viewer tilts below the stem)
+    for (let e = 0; e < 2; e++) {
+      const f = stemFrame(e);
+      const sgn = e === 0 ? 1 : -1;
+      const nx = f.tx * sgn, ny = f.ty * sgn, nz = f.tz * sgn;
+      const ci = addSV(f.x, f.y, f.z, nx, ny, nz, 0.84);
+      const rb = sN;
+      for (let j = 0; j < SIDES; j++) {
+        const a = (j / SIDES) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const rx = ca * f.n1x + sa * f.n2x, ry = ca * f.n1y + sa * f.n2y, rz = ca * f.n1z + sa * f.n2z;
+        addSV(f.x + f.r * rx, f.y + f.r * ry, f.z + f.r * rz, nx, ny, nz, 0.84);
+      }
+      for (let j = 0; j < SIDES; j++) addSF(ci, rb + j, rb + (j + 1) % SIDES);
+    }
+  }
+
+  // Small curved cone pointing outward and slightly down along the stem.
+  function addThorn(t, az, len, rBase) {
+    const f = stemFrame(t);
+    const ca = Math.cos(az), sa = Math.sin(az);
+    const ox = ca * f.n1x + sa * f.n2x, oy = ca * f.n1y + sa * f.n2y, oz = ca * f.n1z + sa * f.n2z;
+    let ax = ox + f.tx * 0.42, ay = oy + f.ty * 0.42, az2 = oz + f.tz * 0.42;
+    const al = Math.hypot(ax, ay, az2) || 1; ax /= al; ay /= al; az2 /= al;
+    let rx0 = 0, ry0 = 0, rz0 = 1;
+    if (Math.abs(az2) > 0.85) { rx0 = 1; rz0 = 0; }
+    let ux = ay * rz0 - az2 * ry0, uy = az2 * rx0 - ax * rz0, uz = ax * ry0 - ay * rx0;
+    const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+    const vx = ay * uz - az2 * uy, vy = az2 * ux - ax * uz, vz = ax * uy - ay * ux;
+    const bx = f.x + ox * f.r * 0.70, by = f.y + oy * f.r * 0.70, bz = f.z + oz * f.r * 0.70;
+    const tx2 = bx + ax * len, ty2 = by + ay * len, tz2 = bz + az2 * len;
+    const NS = 5;
+    const ring = [];
+    for (let k = 0; k < NS; k++) {
+      const a = (k / NS) * TAU, c = Math.cos(a), s = Math.sin(a);
+      ring.push([bx + (c * ux + s * vx) * rBase, by + (c * uy + s * vy) * rBase, bz + (c * uz + s * vz) * rBase]);
+    }
+    for (let k = 0; k < NS; k++) {
+      const p0 = ring[k], p1 = ring[(k + 1) % NS];
+      const e1x = p1[0] - p0[0], e1y = p1[1] - p0[1], e1z = p1[2] - p0[2];
+      const e2x = tx2 - p0[0], e2y = ty2 - p0[1], e2z = tz2 - p0[2];
+      let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+      const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+      const mx = (p0[0] + p1[0] + tx2) / 3 - bx, my = (p0[1] + p1[1] + ty2) / 3 - by, mz = (p0[2] + p1[2] + tz2) / 3 - bz;
+      const along = mx * ax + my * ay + mz * az2;
+      const rdx = mx - ax * along, rdy = my - ay * along, rdz = mz - az2 * along;
+      if (nx * rdx + ny * rdy + nz * rdz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const i0 = addSV(p0[0], p0[1], p0[2], nx, ny, nz, 0.82);
+      const i1 = addSV(p1[0], p1[1], p1[2], nx, ny, nz, 0.82);
+      const i2 = addSV(tx2, ty2, tz2, nx, ny, nz, 2.05);
+      addSF(i0, i1, i2);
+    }
+  }
+
+  // Leaf with a visible petiole, ovate blade, bright midrib and herringbone side
+  // veins encoded in the per-vertex luminance attribute.
+  function addLeaf(tAttach, az, dirX, dirY, dirZ, length, width, cup, droop, twist, roll) {
+    const f = stemFrame(tAttach);
+    const ca = Math.cos(az), sa = Math.sin(az);
+    const ox = ca * f.n1x + sa * f.n2x, oy = ca * f.n1y + sa * f.n2y, oz = ca * f.n1z + sa * f.n2z;
+    const bx = f.x + ox * f.r * 0.70, by = f.y + oy * f.r * 0.70, bz = f.z + oz * f.r * 0.70;
+    let lx = dirX, ly = dirY, lz = dirZ;
+    const ll = Math.hypot(lx, ly, lz) || 1; lx /= ll; ly /= ll; lz /= ll;
+    // side = normalize(cross(L, up))
+    let sx = -lz, sy = 0, sz = lx;
+    const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+    // blade normal = cross(side, L), oriented upward, then rolled around L
+    let nx = sy * lz - sz * ly, ny = sz * lx - sx * lz, nz = sx * ly - sy * lx;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; sx = -sx; sy = -sy; sz = -sz; }
+    if (roll) {
+      // roll around L; pick the sign that turns the blade toward the default camera
+      const applyRoll = r => {
+        const cr = Math.cos(r), sr = Math.sin(r);
+        return [sx * cr + nx * sr, sy * cr + ny * sr, sz * cr + nz * sr, nx * cr - sx * sr, ny * cr - sy * sr, nz * cr - sz * sr];
+      };
+      let r = applyRoll(roll);
+      if (r[5] < 0.12) r = applyRoll(-roll);
+      sx = r[0]; sy = r[1]; sz = r[2]; nx = r[3]; ny = r[4]; nz = r[5];
+    }
+    const NL = 26, NW = 10, stride = NW + 1;
+    const PT = 0.05;                         // petiole fraction of the total length
+    const vBase = sN;
+    const pos = new Float32Array((NL + 1) * (NW + 1) * 6);
+    for (let i = 0; i <= NL; i++) {
+      const t = i / NL;
+      let s = t <= PT ? 0 : (t - PT) / (1 - PT);
+      let hwid;
+      if (t <= PT) hwid = Math.max(0.046, width * 0.10) * (1 - 0.15 * (t / PT));
+      else {
+        const blade = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(s, 0.60))), 0.68);
+        hwid = 0.5 * width * blade * (1 + 0.055 * Math.sin(s * Math.PI * 14));
+      }
+      for (let j = 0; j <= NW; j++) {
+        const w = (j / NW) * 2 - 1, aw = Math.abs(w);
+        let h = t <= PT
+          ? -droop * 0.03 * length * (t / PT)
+          : -droop * s * s * length * 0.50
+            - cup * aw * aw * width * 0.42
+            + 0.020 * length * Math.sin(s * Math.PI * 2.2) * (1 - aw * aw);
+        const ang = twist * (t - PT) / (1 - PT), ct = Math.cos(ang), st = Math.sin(ang);
+        const b = w * hwid;
+        const b2 = b * ct - h * st, h2 = b * st + h * ct;
+        const a = t * length;
+        const p = (i * stride + j) * 6;
+        pos[p] = bx + lx * a + sx * b2 + nx * h2;
+        pos[p + 1] = by + ly * a + sy * b2 + ny * h2;
+        pos[p + 2] = bz + lz * a + sz * b2 + nz * h2;
+        pos[p + 3] = t; pos[p + 4] = w; pos[p + 5] = t <= PT ? 0 : s;
+      }
+    }
+    for (let i = 0; i <= NL; i++) {
+      for (let j = 0; j <= NW; j++) {
+        const p = (i * stride + j) * 6;
+        const i0 = (Math.max(0, i - 1) * stride + j) * 6, i1 = (Math.min(NL, i + 1) * stride + j) * 6;
+        const j0 = (i * stride + Math.max(0, j - 1)) * 6, j1 = (i * stride + Math.min(NW, j + 1)) * 6;
+        const atx = pos[i1] - pos[i0], aty = pos[i1 + 1] - pos[i0 + 1], atz = pos[i1 + 2] - pos[i0 + 2];
+        const awx = pos[j1] - pos[j0], awy = pos[j1 + 1] - pos[j0 + 1], awz = pos[j1 + 2] - pos[j0 + 2];
+        let gx = awy * atz - awz * aty, gy = awz * atx - awx * atz, gz = awx * aty - awy * atx;
+        const gl2 = Math.hypot(gx, gy, gz) || 1; gx /= gl2; gy /= gl2; gz /= gl2;
+        if (gx * nx + gy * ny + gz * nz < 0) { gx = -gx; gy = -gy; gz = -gz; }
+        const w = pos[p + 4], aw = Math.abs(w), s = pos[p + 5];
+        let attr;
+        if (s <= 0) {
+          attr = 0.86;                          // petiole: dimmer than the veins
+        } else {
+          const mid = Math.exp(-Math.pow(aw / 0.15, 2));
+          let ph = s * 4.4 - aw * 2.0;
+          ph = ph - Math.floor(ph);
+          let sv = Math.sin(Math.PI * ph);
+          sv = sv * sv; sv = sv * sv * sv; sv = sv * sv; // ^7: thin diagonal veins
+          sv *= Math.exp(-Math.pow(aw / 0.84, 4)) * smooth(s / 0.10);
+          attr = (0.50 + 0.52 * mid + 0.38 * sv) * (1.0 - 0.12 * s);
+        }
+        addSV(pos[p], pos[p + 1], pos[p + 2], gx, gy, gz, attr);
+      }
+    }
+    for (let i = 0; i < NL; i++) {
+      for (let j = 0; j < NW; j++) {
+        const a = vBase + i * stride + j, b = a + 1, c = a + stride, d = c + 1;
+        addSF(a, c, b); addSF(b, c, d);
+      }
+    }
+  }
+
+  function buildStemScene() {
+    sN = 0; sIdx.length = 0;
+    buildStem();
+    // thorns, alternating sides down the stem (azimuth 0 ≈ left, π ≈ right, 4.7 ≈ front)
+    // the upper ones stay hidden behind the bloom at rest and appear when orbiting
+    addThorn(0.40, -0.20, 0.140, 0.038);
+    addThorn(0.50, 3.25, 0.135, 0.037);
+    addThorn(0.61, 0.05, 0.140, 0.038);
+    addThorn(0.695, -0.18, 0.140, 0.038);
+    addThorn(0.77, 3.48, 0.130, 0.036);
+    addThorn(0.885, -0.12, 0.125, 0.034);
+    addThorn(0.945, 3.08, 0.120, 0.033);
+    // carved leaves: two large ones framing the lower stem, one smaller at the back
+    addLeaf(0.60, -0.32, -0.86, 0.30, 0.34, 0.90, 0.52, 0.30, 0.40, 0.38, 0.50);
+    addLeaf(0.81, 2.86, 0.88, 0.16, 0.30, 0.76, 0.46, 0.34, 0.48, -0.36, 0.45);
+    addLeaf(0.70, 0.55, 0.18, 0.30, -0.90, 0.64, 0.36, 0.38, 0.42, 0.30, 0.0);
+  }
+
+  function drawStem(t) {
+    const sway = Math.sin(t * 0.22) * 0.012;
+    const cs = Math.cos(sway), sn = Math.sin(sway);
+    for (let i = 0; i < sN; i++) {
+      const x0 = sPx[i], y0 = sPy[i], z0 = sPz[i];
+      const x = x0 * cs - y0 * sn, y = x0 * sn + y0 * cs, z = z0;
+      const nx0 = sNx[i], ny0 = sNy[i], nz0 = sNz[i];
+      const nx = nx0 * cs - ny0 * sn, ny = nx0 * sn + ny0 * cs, nz = nz0;
+      sGl[i] = shadeVertex(x, y, z, nx, ny, nz, sAt[i]) * 0.94;
+      const dx = x - camX, dy = y - camY, dz = z - camZ;
+      const vd = dx * Fx + dy * Fy + dz * Fz;
+      const cxv = dx * Rx + dz * Rz;
+      const cyv = dx * Ux + dy * Uy + dz * Uz;
+      sGx[i] = ox + kx * cxv / vd;
+      sGy[i] = oy - ky * cyv / vd;
+      sGz[i] = vd;
+    }
+    const prevMat = mat;
+    mat = 1;
+    for (let k = 0; k < sIdx.length; k += 3) {
+      const a = sIdx[k], b = sIdx[k + 1], c = sIdx[k + 2];
+      rasterTri(sGx[a], sGy[a], sGz[a], sGl[a], sGx[b], sGy[b], sGz[b], sGl[b], sGx[c], sGy[c], sGz[c], sGl[c]);
+    }
+    mat = prevMat;
+  }
+
+  // ---------- Background, sparks, glow ----------
+  // A shell of slowly floating, softly twinkling ASCII sparks around the flower.
+  // They live in world space, so orbiting the rose shifts them with real parallax;
+  // the near half is composited in front, the far half behind the ASCII layer.
+  let sparks = [];
+  const SPARK_GLYPHS = ['.', '.', '·', '*', '+', '·', '.', '*'];
+  function initSparks() {
+    sparks = [];
+    const count = clamp(Math.round(34 + W * H / 26000), 38, 112);
+    const r = mulberry32(20261228);
+    for (let i = 0; i < count; i++) {
+      const rad = 1.38 + Math.pow(r(), 0.8) * 1.85;
+      sparks.push({
+        rad,
+        ang: r() * TAU,
+        y: (r() * 2 - 1) * 1.52 - 0.22,
+        drift: (0.025 + r() * 0.065) * (r() < 0.5 ? -1 : 1),
+        bob: 0.05 + r() * 0.10,
+        bph: r() * TAU,
+        tw: 0.42 + r() * 1.25,
+        tph: r() * TAU,
+        size: 0.72 + r() * 0.62,
+        ch: SPARK_GLYPHS[(r() * SPARK_GLYPHS.length) | 0],
+        lum: r()
+      });
+    }
+  }
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function drawBackground(t, bloom) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+    const hr = Math.min(W, H) * (0.46 + 0.06 * bloom);
+    const gx = centerX, gy = centerY + Math.min(W, H) * 0.02;
+    const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, hr);
+    g.addColorStop(0, `rgba(152,166,192,${0.022 + 0.032 * bloom})`);
+    g.addColorStop(0.42, `rgba(110,122,148,${0.010 + 0.016 * bloom})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // layer 0: behind the flower (drawn before the ASCII pass)
+  // layer 1: in front of the flower, masked off every cell the geometry occupies
+  function drawSparks(layer, t) {
+    if (!sparks.length) return;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const focalPx = ppu * D_CAM;
+    const spin = clamp(Math.abs(yawVel) * 0.30, 0, 1);
+    for (let i = 0; i < sparks.length; i++) {
+      const s = sparks[i];
+      const ang = s.ang + t * s.drift;
+      const rad = s.rad + Math.sin(t * 0.17 + s.bph) * 0.06;
+      const wx = Math.cos(ang) * rad;
+      const wz = Math.sin(ang) * rad;
+      const wy = TARGET.y + s.y + Math.sin(t * 0.23 + s.bph * 1.7) * s.bob;
+      const dx = wx - camX, dy = wy - camY, dz = wz - camZ;
+      const vd = dx * Fx + dy * Fy + dz * Fz;
+      if (vd < 2.2) continue;
+      const isFront = vd < D_CAM - 0.1;
+      if ((layer === 1) !== isFront) continue;
+      const cxv = dx * Rx + dz * Rz;
+      const cyv = dx * Ux + dy * Uy + dz * Uz;
+      const px = centerX + (cxv / vd) * focalPx;
+      const py = centerY - (cyv / vd) * focalPx;
+      if (px < -16 || px > W + 16 || py < -16 || py > H + 16) continue;
+      const tw = 0.5 + 0.5 * Math.sin(t * s.tw + s.tph);
+      const tws = tw * tw * tw;
+      const ds = clamp(D_CAM / vd, 0.55, 1.7);
+      let a;
+      if (layer === 0) a = (0.10 + 0.44 * tws) * (0.5 + 0.5 * s.lum) * (0.55 + 0.45 * Math.min(1.25, ds));
+      else a = (0.05 + 0.30 * tws) * (0.5 + 0.5 * s.lum) * (0.85 + 0.25 * spin);
+      if (a < 0.02) continue;
+      if (layer === 1) {
+        // never let a front spark sit on top of a crisp petal, leaf or stem glyph
+        const gc = Math.floor((px - gridLeft) / cellW), gr = Math.floor((py - gridTop) / cellH);
+        if (gc >= 0 && gc < cols && gr >= 0 && gr < rows && zbuf[gr * cols + gc] !== Infinity) continue;
+      }
+      const fs = clamp(fontPx * s.size * (layer === 0 ? 1.0 : 0.92) * ds, 4.6, 14);
+      const bright = s.lum > 0.60;
+      ctx.font = `500 ${fs.toFixed(1)}px "SFMono-Regular", Consolas, "Courier New", monospace`;
+      ctx.fillStyle = bright
+        ? `rgba(240,244,252,${a.toFixed(3)})`
+        : `rgba(176,188,210,${a.toFixed(3)})`;
+      ctx.fillText(s.ch, px, py);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function compositeASCII() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(asciiCv, 0, 0, W, H);
+
+    bloomActx.setTransform(1, 0, 0, 1, 0, 0);
+    bloomActx.globalCompositeOperation = 'source-over';
+    bloomActx.globalAlpha = 1;
+    bloomActx.clearRect(0, 0, bloomA.width, bloomA.height);
+    bloomActx.imageSmoothingEnabled = true;
+    bloomActx.imageSmoothingQuality = 'high';
+    bloomActx.drawImage(asciiCv, 0, 0, bloomA.width, bloomA.height);
+
+    bloomBctx.setTransform(1, 0, 0, 1, 0, 0);
+    bloomBctx.globalCompositeOperation = 'source-over';
+    bloomBctx.globalAlpha = 1;
+    bloomBctx.clearRect(0, 0, bloomB.width, bloomB.height);
+    bloomBctx.imageSmoothingEnabled = true;
+    bloomBctx.imageSmoothingQuality = 'high';
+    bloomBctx.drawImage(asciiCv, 0, 0, bloomB.width, bloomB.height);
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    // Delicate halo only: enough to make bright glyphs feel lit, never blurring them.
+    ctx.globalAlpha = 0.055;
+    ctx.drawImage(bloomB, 0, 0, W, H);
+    ctx.globalAlpha = 0.13;
+    ctx.drawImage(bloomA, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  const AO_R = 2;
+
+  function renderASCII() {
+    actx.setTransform(1, 0, 0, 1, 0, 0);
+    actx.globalCompositeOperation = 'source-over';
+    actx.globalAlpha = 1;
+    actx.clearRect(0, 0, actx.canvas.width, actx.canvas.height);
+
+    // --- Depth-aware cavity map -------------------------------------------------
+    // Mean view depth of the covered cells in a small window around each cell.
+    // Cells that sit deeper than their surroundings are folds hidden behind a
+    // closer petal (ambient occlusion); cells that stand proud of their
+    // surroundings are ridges and silhouette rims (rim light).
+    for (let r = 0; r < rows; r++) {
+      const rb = r * cols;
+      for (let c = 0; c < cols; c++) {
+        const idx = rb + c;
+        if (zbuf[idx] === Infinity) { zsum[idx] = 0; zcnt[idx] = 0; continue; }
+        const c0 = c > AO_R ? c - AO_R : 0, c1 = c + AO_R < cols ? c + AO_R : cols - 1;
+        let s = 0, n = 0;
+        for (let k = c0; k <= c1; k++) { const zn = zbuf[rb + k]; if (zn !== Infinity) { s += zn; n++; } }
+        zsum[idx] = s; zcnt[idx] = n;
+      }
+    }
+    for (let r = 0; r < rows; r++) {
+      const r0 = r > AO_R ? r - AO_R : 0, r1 = r + AO_R < rows ? r + AO_R : rows - 1;
+      const rb = r * cols;
+      for (let c = 0; c < cols; c++) {
+        const idx = rb + c;
+        if (zbuf[idx] === Infinity) continue;
+        let s = 0, n = 0;
+        for (let rr = r0; rr <= r1; rr++) {
+          const k = rr * cols + c, m = zcnt[k];
+          if (m > 0) { s += zsum[k]; n += m; }
+        }
+        zmean[idx] = n > 0 ? s / n : zbuf[idx];
+      }
+    }
+
+    const worldCell = cellH / ppu;           // world depth spanned by one glyph row
+    const eps = 0.24 * worldCell;
+    const range = 1.9 * worldCell;
+    const stepX = cellW * DPR, stepY = cellH * DPR;
+    const originX = Math.round(gridLeft * DPR - (spriteW - stepX) / 2);
+    const originY = Math.round(gridTop * DPR - (spriteH - stepY) / 2);
+    for (let r = 0; r < rows; r++) {
+      const rowBase = r * cols;
+      const dy = originY + Math.round(r * stepY);
+      for (let c = 0; c < cols; c++) {
+        const idx = rowBase + c;
+        const z = zbuf[idx];
+        if (z === Infinity) continue;
+        const stemCell = mbuf[idx] === 1;
+        let raw = lbuf[idx];
+        if (raw < (stemCell ? 0.03 : 0.05)) continue;
+        const dx = originX + Math.round(c * stepX);
+        const edge = zbuf[idx - 1] === Infinity || zbuf[idx + 1] === Infinity ||
+                     zbuf[idx - cols] === Infinity || zbuf[idx + cols] === Infinity;
+        if (stemCell) {
+          // Calmer response for the stem/leaves: softer cavity darkening, gentle rim,
+          // and glyphs capped at '#' so the ash-silver plant never outshines the rose.
+          let occ = (z - zmean[idx] - eps) / (range * 1.15);
+          if (occ > 0) {
+            if (occ > 1) occ = 1;
+            occ = occ * occ * (3 - 2 * occ);
+            raw *= 1 - 0.74 * occ;
+          }
+          let crest = (-(z - zmean[idx]) - eps) / (range * 0.6);
+          if (crest > 0) {
+            if (crest > 1) crest = 1;
+            crest = crest * crest * (3 - 2 * crest);
+            raw *= 1 + 0.30 * crest;
+          }
+          if (edge) raw = raw * 1.07 + 0.025;
+          if (raw < 0.04) continue;
+          const l = 1 / (1 + Math.exp(-(raw - 0.40) * 4.2));
+          let row = 6;
+          if (l >= 0.82) row = 2; else if (l >= 0.64) row = 3; else if (l >= 0.46) row = 4; else if (l >= 0.28) row = 5;
+          const tone = clamp(Math.floor(l * NST), 0, NST - 1);
+          actx.drawImage(atlasS, tone * spriteW, row * spriteH, spriteW, spriteH, dx, dy, spriteW, spriteH);
+          continue;
+        }
+        // occlusion in the folds (diff > 0: farther than the neighbourhood)
+        let occ = (z - zmean[idx] - eps) / range;
+        if (occ > 0) {
+          if (occ > 1) occ = 1;
+          occ = occ * occ * (3 - 2 * occ);
+          raw *= 1 - 0.86 * occ;
+        }
+        // crest / ridge light (diff < 0: closer than the neighbourhood)
+        let crest = (-(z - zmean[idx]) - eps) / (range * 0.55);
+        if (crest > 0) {
+          if (crest > 1) crest = 1;
+          crest = crest * crest * (3 - 2 * crest);
+          raw *= 1 + 0.42 * crest;
+        }
+        // silhouette rim: covered cell touching the void catches the key light
+        if (edge) raw = raw * 1.14 + 0.09;
+        if (raw < 0.085) continue;
+        // Steep contrast curve: folds sink to near-black, rims climb to '@' and '%'
+        let l = 1 / (1 + Math.exp(-(raw - 0.56) * 4.8));
+        let row = CHAR_LEVELS.length;
+        for (let k = 0; k < CHAR_LEVELS.length; k++) if (l >= CHAR_LEVELS[k]) { row = k; break; }
+        const tone = clamp(Math.floor(l * NT), 0, NT - 1);
+        actx.drawImage(atlasCv, tone * spriteW, row * spriteH, spriteW, spriteH, dx, dy, spriteW, spriteH);
+      }
+    }
+  }
+
+  // ---------- Resize ----------
+  function resize() {
+    const nw = Math.max(240, app.clientWidth || window.innerWidth);
+    const nh = Math.max(300, app.clientHeight || window.innerHeight);
+    DPR = clamp(window.devicePixelRatio || 1, 1, 2);
+    W = nw; H = nh;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+
+    // ~1.7x denser grid than the first draft: small, tight glyphs reveal single petal rims.
+    const short = Math.min(W, H);
+    if (short < 600) fontPx = clamp(W / 82, 4.6, 5.4);
+    else fontPx = clamp(Math.min(W, H * 1.5) / 190, 6.2, 7.4);
+    cellW = fontPx * 0.62;
+    cellH = fontPx * 1.08;
+    cols = Math.ceil(W / cellW);
+    rows = Math.ceil(H / cellH);
+    gridLeft = (W - cols * cellW) / 2;
+    gridTop = (H - rows * cellH) / 2;
+    const cells = cols * rows;
+    zbuf = new Float32Array(cells);
+    lbuf = new Float32Array(cells);
+    mbuf = new Uint8Array(cells);
+    zsum = new Float32Array(cells);
+    zcnt = new Float32Array(cells);
+    zmean = new Float32Array(cells);
+
+    centerX = W / 2;
+    centerY = H * (W > H ? 0.52 : 0.50);
+    // Frame the whole composition: rose crown above, stem and leaves below.
+    ppu = Math.min(W * (W < 600 ? 0.95 : 0.86) / 2.72, H * 0.70 / 2.72);
+
+    asciiCv = document.createElement('canvas');
+    asciiCv.width = canvas.width; asciiCv.height = canvas.height;
+    actx = asciiCv.getContext('2d');
+
+    const wa = Math.max(24, Math.round(canvas.width / 22));
+    const ha = Math.max(24, Math.round(canvas.height / 22));
+    bloomA = document.createElement('canvas'); bloomA.width = wa; bloomA.height = ha;
+    bloomActx = bloomA.getContext('2d');
+    const wb = Math.max(32, Math.round(canvas.width / 7));
+    const hb = Math.max(32, Math.round(canvas.height / 7));
+    bloomB = document.createElement('canvas'); bloomB.width = wb; bloomB.height = hb;
+    bloomBctx = bloomB.getContext('2d');
+
+    buildAtlas();
+    initSparks();
+  }
+
+  // ---------- Timeline & interaction ----------
+  let simTime = 0, bloomClock = 0, bloomDelay = 0.75, bloomDuration = 10.8;
+  let bloom = 0, completed = false, bloomHapticArmed = true;
+  let ptrX = 0, ptrY = 0, ptrTX = 0, ptrTY = 0;
+  let lastTs = 0;
+
+  // Orbit state: user-controlled yaw / elevation with inertia after release.
+  let yawUser = 0, elevUser = 0, yawVel = 0, elevVel = 0;
+  const ELEV_LO = ELEV_MIN - ELEV0 + 0.03, ELEV_HI = ELEV_MAX - ELEV0 - 0.03;
+  const ROT_STEP = 0.38;                     // ~22 degrees between tactile ticks
+  let accumRot = 0, lastHapAt = 0;
+
+  function rotHaptic(angle) {
+    accumRot += angle;
+    if (accumRot >= ROT_STEP) {
+      accumRot = 0;
+      const now = performance.now();
+      if (now - lastHapAt > 140) { lastHapAt = now; haptic('select'); }
+    }
+  }
+
+  function replay() {
+    bloomClock = 0; bloomDelay = 0.12; bloom = 0; completed = false;
+    bloomHapticArmed = true;
+    hintEl.classList.remove('show');
+  }
+
+  const yawSens = () => TAU / Math.max(W * 0.92, 460);
+  const elevSens = () => 2.3 / Math.max(H * 0.8, 420);
+  const drag = { active: false, id: -1, sx: 0, sy: 0, lx: 0, ly: 0, lt: 0, t0: 0, moved: false };
+
+  window.addEventListener('pointerdown', e => {
+    if (e.target && e.target.closest && e.target.closest('a,button')) return;
+    if (drag.active) return;
+    drag.active = true; drag.id = e.pointerId;
+    drag.sx = drag.lx = e.clientX; drag.sy = drag.ly = e.clientY;
+    drag.lt = drag.t0 = performance.now();
+    drag.moved = false;
+    yawVel = 0; elevVel = 0;                 // grabbing stops any leftover glide
+    accumRot = 0;
+    if (e.pointerType === 'touch') { ptrTX = 0; ptrTY = 0; }
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  }, { passive: true });
+
+  window.addEventListener('pointermove', e => {
+    if (drag.active && e.pointerId === drag.id) {
+      const now = performance.now();
+      const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly;
+      drag.lx = e.clientX; drag.ly = e.clientY;
+      if (!drag.moved) {
+        const tx = e.clientX - drag.sx, ty = e.clientY - drag.sy;
+        if (tx * tx + ty * ty > 49) {
+          drag.moved = true;
+          canvas.classList.add('grabbing');
+          // apply the whole pending offset so the grab feels immediate
+          const adY = clamp(-tx * yawSens(), -0.6, 0.6);
+          const adE = clamp(ty * elevSens(), -0.4, 0.4);
+          yawUser += adY;
+          elevUser = clamp(elevUser + adE, ELEV_LO, ELEV_HI);
+          drag.lt = now;
+          rotHaptic(Math.abs(adY) + Math.abs(adE) * 0.8);
+        }
+        return;
+      }
+      const dtm = Math.max(0.004, (now - drag.lt) / 1000);
+      drag.lt = now;
+      const dYaw = -dx * yawSens();
+      const prevE = elevUser;
+      elevUser = clamp(elevUser + dy * elevSens(), ELEV_LO, ELEV_HI);
+      const dElev = elevUser - prevE;
+      yawUser += dYaw;
+      yawVel = clamp(yawVel * 0.55 + (dYaw / dtm) * 0.45, -9, 9);
+      elevVel = clamp(elevVel * 0.55 + (dElev / dtm) * 0.45, -6, 6);
+      rotHaptic(Math.abs(dYaw) + Math.abs(dElev) * 0.8);
+    } else if (!drag.active) {
+      ptrTX = clamp((e.clientX / W) * 2 - 1, -1, 1);
+      ptrTY = clamp((e.clientY / H) * 2 - 1, -1, 1);
+    }
+  }, { passive: true });
+
+  function releasePointer(e) {
+    if (!drag.active || e.pointerId !== drag.id) return;
+    drag.active = false; drag.id = -1;
+    canvas.classList.remove('grabbing');
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    const now = performance.now();
+    if (!drag.moved) {
+      if (now - drag.t0 < 650) replay();     // short tap restarts the bloom
+      yawVel = 0; elevVel = 0;
+    } else {
+      const fresh = Math.exp(-Math.max(0, now - drag.lt) / 90);
+      yawVel *= fresh; elevVel *= fresh;
+      if (Math.abs(yawVel) < 0.06) yawVel = 0;
+      if (Math.abs(elevVel) < 0.06) elevVel = 0;
+    }
+    ptrTX = 0; ptrTY = 0;
+  }
+  window.addEventListener('pointerup', releasePointer, { passive: true });
+  window.addEventListener('pointercancel', e => {
+    if (!drag.active || e.pointerId !== drag.id) return;
+    drag.active = false; drag.id = -1;
+    canvas.classList.remove('grabbing');
+    yawVel = 0; elevVel = 0;
+  }, { passive: true });
+  window.addEventListener('pointerleave', () => { if (!drag.active) { ptrTX = 0; ptrTY = 0; } }, { passive: true });
+  window.addEventListener('resize', resize, { passive: true });
+  window.addEventListener('orientationchange', () => setTimeout(resize, 80), { passive: true });
+  document.addEventListener('visibilitychange', () => { lastTs = 0; }, { passive: true });
+
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    let dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    if (dt > 0.05) dt = 0.05;
+    if (dt < 0) dt = 0;
+    simTime += dt;
+    bloomClock += dt;
+    const raw = clamp((bloomClock - bloomDelay) / bloomDuration, 0, 1);
+    bloom = easeInOutCubic(raw);
+    if (raw > 0 && bloomHapticArmed) {
+      bloomHapticArmed = false;
+      haptic('light');
+    }
+    if (raw >= 1 && !completed) {
+      completed = true;
+      setTimeout(() => { if (completed) hintEl.classList.add('show'); }, 1100);
+    }
+    ptrX += (ptrTX - ptrX) * Math.min(1, dt * 3.2);
+    ptrY += (ptrTY - ptrY) * Math.min(1, dt * 3.2);
+
+    // Orbit inertia when the pointer is released.
+    if (!drag.active && (yawVel !== 0 || elevVel !== 0)) {
+      yawUser += yawVel * dt;
+      const prevE = elevUser;
+      elevUser = clamp(elevUser + elevVel * dt, ELEV_LO, ELEV_HI);
+      const appliedE = elevUser - prevE;
+      const wantedE = elevVel * dt;
+      yawVel *= Math.exp(-dt * 3.1);
+      elevVel *= Math.exp(-dt * 4.0);
+      if (Math.abs(yawVel) < 0.015) yawVel = 0;
+      if (Math.abs(elevVel) < 0.015) elevVel = 0;
+      if (wantedE !== 0 && Math.abs(appliedE) < Math.abs(wantedE) * 0.5) elevVel = 0; // hit the tilt limit
+      rotHaptic(Math.abs(yawVel * dt) + Math.abs(appliedE) * 0.8);
+    }
+
+    updateCamera(simTime);
+    drawBackground(simTime, bloom);
+    drawSparks(0, simTime);
+
+    zbuf.fill(Infinity);
+    lbuf.fill(0);
+    mbuf.fill(0);
+    mat = 0;
+    buildAndDrawRose(bloom, simTime);
+    drawStem(simTime);
+    renderASCII();
+    compositeASCII();
+    drawSparks(1, simTime);
+    requestAnimationFrame(frame);
+  }
+
+  buildStemScene();
+  resize();
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => { curtain.classList.add('off'); });
+    requestAnimationFrame(frame);
+  });
+})();
+</script>
+</body>
+</html>
